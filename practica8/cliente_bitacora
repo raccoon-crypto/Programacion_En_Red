@@ -1,0 +1,34 @@
+import requests
+import json
+
+BASE = 'http://localhost:8001'
+
+def probar(metodo, ruta, esperado, **kwargs):
+    r = requests.request(metodo, BASE + ruta, timeout=10, **kwargs)
+    print(f'\n{metodo} {r.url} -> {r.status_code}')
+    if r.content:
+        print(json.dumps(r.json(), ensure_ascii=False, indent=2))
+    assert r.status_code == esperado, f'Se esperaba {esperado}'
+    return r
+
+def main():
+    a = probar('POST','/incidencias',201,json={'tipo':'alerta','descripcion':'Escaneo de puertos'}).json()
+    b = probar('POST','/incidencias',201,json={'tipo':'vulnerabilidad','descripcion':'SSH con contraseña débil','estado':'en_proceso'}).json()
+    ruta = f"/incidencias/{a['id']}"
+    probar('GET',ruta,200)
+    for filtro in ({},{'tipo':'alerta'},{'estado':'abierta'},{'tipo':'alerta','estado':'abierta'},{'tipo':'alerta','estado':'resuelta'}):
+        probar('GET','/incidencias',200,params=filtro)
+    probar('POST','/incidencias',400,json={'tipo':'alerta','descripcion':'Prueba','estado':'incorrecto'})
+    probar('PATCH',ruta,400,json={'estado':'incorrecto'})
+    probar('PATCH',ruta,200,json={'estado':'resuelta'})
+    probar('PUT',ruta,400,json={'tipo':'alerta'})
+    probar('PUT',ruta,200,json={'tipo':'incidente','descripcion':'Registro reemplazado'})
+    probar('HEAD','/incidencias',200)
+    probar('DELETE',ruta,204)
+    probar('GET',ruta,404)
+    probar('GET','/contadores',200)
+    probar('GET','/logs',200)
+    print(f"\nPruebas correctas. Se conserva la incidencia {b['id']} para revisar persistencia.")
+
+if __name__ == '__main__':
+    main()
