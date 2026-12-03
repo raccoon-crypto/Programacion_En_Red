@@ -1,0 +1,27 @@
+from xmlrpc.server import SimpleXMLRPCServer
+from socketserver import ThreadingMixIn
+from threading import Lock
+
+class ServidorConcurrente(ThreadingMixIn, SimpleXMLRPCServer):
+    daemon_threads = True
+
+total = 0
+candado = Lock()
+
+def tomar_turno(apodo):
+    global total
+    with candado:
+        total += 1
+        print(f'{apodo}: turno {total}', flush=True)
+        return total
+
+def cuantos_van():
+    with candado:
+        return total
+
+if __name__ == '__main__':
+    with ServidorConcurrente(('localhost', 5000)) as servidor:
+        servidor.register_function(tomar_turno, 'tomar_turno')
+        servidor.register_function(cuantos_van, 'cuantos_van')
+        print('LA FILA RPC en el puerto 5000...', flush=True)
+        servidor.serve_forever()
