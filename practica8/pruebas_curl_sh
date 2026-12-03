@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+BASE=http://localhost:8001
+crear=$(curl -fsS -X POST "$BASE/incidencias" -H 'Content-Type: application/json' -d '{"tipo":"alerta","descripcion":"Prueba curl"}')
+echo "$crear"
+id=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "$crear")
+for filtro in '' '?tipo=alerta' '?estado=abierta' '?tipo=alerta&estado=abierta' '?tipo=alerta&estado=resuelta'; do
+  curl -i "$BASE/incidencias$filtro"; echo
+done
+curl -i "$BASE/incidencias/$id"
+curl -i -X PATCH "$BASE/incidencias/$id" -H 'Content-Type: application/json' -d '{"estado":"incorrecto"}'
+curl -i -X PATCH "$BASE/incidencias/$id" -H 'Content-Type: application/json' -d '{"estado":"resuelta"}'
+curl -i -X PUT "$BASE/incidencias/$id" -H 'Content-Type: application/json' -d '{"tipo":"incidente","descripcion":"Reemplazo curl"}'
+curl -I "$BASE/incidencias"
+curl -i -X DELETE "$BASE/incidencias/$id"
+curl -i "$BASE/incidencias/$id"
+curl -i -X POST "$BASE/incidencias" -d 'no es json'
+curl -i "$BASE/contadores"
+curl -i "$BASE/logs"
