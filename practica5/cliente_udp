@@ -1,0 +1,19 @@
+import socket
+
+
+def main():
+    ip = input('IP del servidor: ').strip() or '127.0.0.1'
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as cliente:
+            cliente.settimeout(3)
+            cliente.sendto(b'CUANTOS', (ip, 5001))
+            datos, _ = cliente.recvfrom(1024)
+            print('Servidor:', datos.decode('utf-8').strip())
+    except TimeoutError:
+        print('Sin respuesta en 3 segundos')
+    except OSError as error:
+        print(f'Error: {error}')
+
+
+if __name__ == '__main__':
+    main()
