@@ -1,0 +1,31 @@
+import socket
+
+
+def iniciar_cliente():
+    # Se conecta usando una tupla (IP, puerto)
+    cliente = socket.create_connection(("127.0.0.1", 5000))
+    mensajes = ["hola", "redes", "adios"]
+
+    buffer = b""
+    try:
+        for msg in mensajes:
+            # Enviar mensaje con salto de línea exigido por el protocolo
+            cliente.sendall((msg + "\n").encode("utf-8"))
+
+            # Leer hasta recibir el salto de línea de la respuesta del eco
+            while b"\n" not in buffer:
+                datos = cliente.recv(1024)
+                if not datos:
+                    raise ConnectionResetError(
+                        "El servidor cerró la conexión inesperadamente."
+                    )
+                buffer += datos
+
+            linea, buffer = buffer.split(b"\n", 1)
+            print(f"Respuesta del servidor: {linea.decode('utf-8')}")
+    finally:
+        cliente.close()
+
+
+if __name__ == "__main__":
+    iniciar_cliente()
