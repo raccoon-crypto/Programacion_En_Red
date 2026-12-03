@@ -1,0 +1,19 @@
+import socket
+
+
+def cliente_udp():
+    cliente = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    cliente.settimeout(3)  # Espera máxima de 3 segundos
+
+    try:
+        cliente.sendto("ESTADO".encode("utf-8"), ("127.0.0.1", 5001))
+        datos, _ = cliente.recvfrom(1024)
+        print(f"Respuesta UDP: {datos.decode('utf-8')}")
+    except socket.timeout:
+        print("La consulta UDP expiró: el servidor no respondió en 3 segundos.")
+    finally:
+        cliente.close()
+
+
+if __name__ == "__main__":
+    cliente_udp()
