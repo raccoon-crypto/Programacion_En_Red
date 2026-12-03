@@ -1,0 +1,21 @@
+import argparse
+from xmlrpc.client import ServerProxy, Fault, ProtocolError
+
+parser = argparse.ArgumentParser()
+parser.add_argument('--error', action='store_true', help='Probar una funcion inexistente')
+args = parser.parse_args()
+
+try:
+    with ServerProxy('http://localhost:5000') as servidor:
+        if args.error:
+            servidor.funcion_inexistente()
+        else:
+            apodo = input('Escribe tu apodo: ').strip()
+            if not apodo:
+                raise SystemExit('El apodo no puede estar vacio.')
+            print('Tu turno:', servidor.tomar_turno(apodo))
+            print('Total de turnos asignados:', servidor.cuantos_van())
+except Fault as error:
+    print(f'Fault {error.faultCode}: {error.faultString}')
+except (OSError, ProtocolError) as error:
+    print('Error de comunicacion:', error)
