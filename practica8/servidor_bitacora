@@ -1,0 +1,176 @@
+import http.server
+import json
+import time
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+
+ARCHIVO = Path(__file__).with_name('incidencias.json')
+ESTADOS = ('abierta', 'en_proceso', 'resuelta')
+
+def cargar():
+    try:
+        return json.loads(ARCHIVO.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return []
+
+incidencias = cargar()
+siguiente_id = max((i['id'] for i in incidencias), default=0) + 1
+logs = []
+contadores = {'peticiones_totales': 0,
+              'por_metodo': dict.fromkeys(('GET','POST','PATCH','DELETE','HEAD','PUT'), 0),
+              'por_familia': dict.fromkeys(('2xx','4xx','5xx'), 0),
+              'incidencias_por_tipo': dict.fromkeys(('alerta','vulnerabilidad','incidente'), 0)}
+
+def guardar():
+    # Escritura temporal para evitar dejar un JSON incompleto.
+    temporal = ARCHIVO.with_suffix('.tmp')
+    temporal.write_text(json.dumps(incidencias, ensure_ascii=False, indent=2), encoding='utf-8')
+    temporal.replace(ARCHIVO)
+
+class Manejador(http.server.BaseHTTPRequestHandler):
+    def _leer_json(self):
+        try:
+            tam = int(self.headers.get('Content-Length', 0))
+            if tam <= 0 or tam > 1048576:
+                return None
+            return json.loads(self.rfile.read(tam).decode('utf-8'))
+        except (ValueError, UnicodeError):
+            return None
+
+    def _enviar(self, codigo, datos=None):
+        # Se registra despues de serializar: la consulta refleja peticiones anteriores.
+        cuerpo = b'' if datos is None else json.dumps(datos, ensure_ascii=False).encode('utf-8')
+        self.send_response(codigo)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(cuerpo)))
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(cuerpo)
+        logs.append({'hora': time.strftime('%H:%M:%S'), 'metodo': self.command,
+                     'ruta': self.path, 'codigo': codigo})
+        contadores['peticiones_totales'] += 1
+        metodos = contadores['por_metodo']
+        metodos[self.command] = metodos.get(self.command, 0) + 1
+        contadores['por_familia'][f'{codigo // 100}xx'] += 1
+
+    def _buscar(self):
+        partes = urlparse(self.path).path.split('/')
+        if len(partes) != 3 or partes[1] != 'incidencias':
+            self._enviar(404, {'error': 'ruta no conocida'})
+            return None
+        try:
+            folio = int(partes[2])
+        except ValueError:
+            self._enviar(400, {'error': 'id debe ser entero'})
+            return None
+        for inc in incidencias:
+            if inc['id'] == folio:
+                return inc
+        self._enviar(404, {'error': f'incidencia {folio} no encontrada'})
+
+    def _validar(self, completos=False, estado=True):
+        datos = self._leer_json()
+        if not isinstance(datos, dict):
+            self._enviar(400, {'error': 'el cuerpo debe ser JSON valido'})
+            return None
+        faltan = [c for c in ('tipo','descripcion') if c not in datos] if completos else []
+        if faltan:
+            self._enviar(400, {'error': 'faltan campos: ' + ', '.join(faltan)})
+            return None
+        if estado and 'estado' in datos and datos['estado'] not in ESTADOS:
+            self._enviar(400, {'error': 'estado invalido; valores validos: ' + ', '.join(ESTADOS)})
+            return None
+        return datos
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        if url.path == '/':
+            self._enviar(200, {'servicio': 'Bitácora de incidencias', 'rutas': ['GET /incidencias','GET /incidencias/<id>','POST /incidencias','PATCH /incidencias/<id>','PUT /incidencias/<id>','DELETE /incidencias/<id>','GET /logs','GET /contadores']})
+        elif url.path == '/incidencias':
+            parametros = parse_qs(url.query)
+            lista = incidencias
+            for campo in ('tipo','estado'):
+                if campo in parametros:
+                    lista = [i for i in lista if i[campo] == parametros[campo][0]]
+            self._enviar(200, lista)
+        elif url.path == '/logs':
+            self._enviar(200, logs)
+        elif url.path == '/contadores':
+            self._enviar(200, contadores)
+        else:
+            inc = self._buscar()
+            if inc is not None:
+                self._enviar(200, inc)
+
+    def do_HEAD(self):
+        self._enviar(200 if urlparse(self.path).path in ('/','/incidencias','/logs','/contadores') else 404)
+
+    def _persistir(self, anteriores):
+        try:
+            guardar()
+            return True
+        except OSError:
+            incidencias[:] = anteriores
+            self._enviar(500, {'error': 'no se pudo guardar el archivo'})
+            return False
+
+    def do_POST(self):
+        global siguiente_id
+        if urlparse(self.path).path != '/incidencias':
+            return self._enviar(404, {'error': 'ruta no conocida'})
+        datos = self._validar(completos=True)
+        if datos is None:
+            return
+        inc = {'id': siguiente_id, 'tipo': str(datos['tipo']), 'descripcion': str(datos['descripcion']),
+               'estado': datos.get('estado','abierta'), 'hora': time.strftime('%Y-%m-%d %H:%M:%S')}
+        anteriores = incidencias.copy()
+        incidencias.append(inc)
+        if self._persistir(anteriores):
+            siguiente_id += 1
+            tipos = contadores['incidencias_por_tipo']
+            tipos[inc['tipo']] = tipos.get(inc['tipo'], 0) + 1
+            self._enviar(201, inc)
+
+    def do_PATCH(self):
+        inc = self._buscar()
+        if inc is None:
+            return
+        datos = self._validar()
+        if datos is None:
+            return
+        anteriores = [i.copy() for i in incidencias]
+        for campo in ('tipo','descripcion','estado'):
+            if campo in datos:
+                inc[campo] = str(datos[campo])
+        if self._persistir(anteriores):
+            self._enviar(200, inc)
+
+    def do_PUT(self):
+        inc = self._buscar()
+        if inc is None:
+            return
+        datos = self._validar(completos=True, estado=False)
+        if datos is None:
+            return
+        anteriores = [i.copy() for i in incidencias]
+        inc.update(tipo=str(datos['tipo']), descripcion=str(datos['descripcion']),
+                   estado='abierta', hora=time.strftime('%Y-%m-%d %H:%M:%S'))
+        if self._persistir(anteriores):
+            self._enviar(200, inc)
+
+    def do_DELETE(self):
+        inc = self._buscar()
+        if inc is None:
+            return
+        anteriores = incidencias.copy()
+        incidencias.remove(inc)
+        if self._persistir(anteriores):
+            self._enviar(204)
+
+if __name__ == '__main__':
+    with http.server.HTTPServer(('localhost', 8001), Manejador) as servidor:
+        print('Escuchando en http://localhost:8001', flush=True)
+        try:
+            servidor.serve_forever()
+        except KeyboardInterrupt:
+            print('\nServidor detenido')
