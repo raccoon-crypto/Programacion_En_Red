@@ -1,0 +1,4 @@
+import xmlrpc.client
+
+with xmlrpc.client.ServerProxy('http://localhost:5000') as servidor:
+    print(servidor.saludar('ana'))
