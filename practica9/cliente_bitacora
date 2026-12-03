@@ -1,0 +1,12 @@
+import argparse
+from pathlib import Path
+import requests
+
+parser = argparse.ArgumentParser()
+parser.add_argument('--inseguro', action='store_true', help='Solo demostracion local')
+args = parser.parse_args()
+cert = Path(__file__).resolve().parent / 'certificado.pem'
+r = requests.get('https://localhost:8443/incidencias',
+                 verify=False if args.inseguro else str(cert), timeout=10)
+print(r.status_code, r.text)
+r.raise_for_status()
