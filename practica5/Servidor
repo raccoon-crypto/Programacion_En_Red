@@ -1,0 +1,63 @@
+import socket
+import threading
+
+contador = 0
+bloqueo = threading.Lock()
+
+
+def atender_cliente(conexion, direccion):
+    global contador
+    try:
+        with conexion:
+            # TCP puede fragmentar mensajes; leer hasta el delimitador.
+            with conexion.makefile('rb') as entrada:
+                for datos in entrada:
+                    if not datos.endswith(b'\n'):
+                        break
+                    mensaje = datos.decode('utf-8').rstrip('\r\n')
+                    comando, separador, apodo = mensaje.partition('>')
+                    if comando != 'TURNO' or not separador or not apodo.strip():
+                        conexion.sendall(b'error>solicitud invalida\n')
+                        continue
+                    # Incremento y copia atomicos respecto a los otros hilos.
+                    with bloqueo:
+                        contador += 1
+                        turno = contador
+                    conexion.sendall(f'turno>{turno}\n'.encode('utf-8'))
+                    print(f'{direccion}: {apodo} -> turno {turno}', flush=True)
+    except (OSError, UnicodeError) as error:
+        print(f'Cliente {direccion}: {error}')
+
+
+def atender_udp(servidor):
+    while True:
+        datos, direccion = servidor.recvfrom(1024)
+        if datos.strip() == b'CUANTOS':
+            # La lectura usa el mismo bloqueo que el incremento TCP.
+            with bloqueo:
+                total = contador
+            respuesta = f'van>{total}\n'
+        else:
+            respuesta = 'error>consulta invalida\n'
+        servidor.sendto(respuesta.encode('utf-8'), direccion)
+        print(f'UDP {direccion}: {respuesta.strip()}', flush=True)
+
+
+def main():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+        tcp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        tcp.bind(('0.0.0.0', 5000))
+        udp.bind(('0.0.0.0', 5001))
+        tcp.listen()
+        threading.Thread(target=atender_udp, args=(udp,), daemon=True).start()
+        print('LA FILA: TCP 5000 / UDP 5001', flush=True)
+        while True:
+            conexion, direccion = tcp.accept()
+            threading.Thread(target=atender_cliente, args=(conexion, direccion), daemon=True).start()
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except KeyboardInterrupt:
+        print('\nServidor detenido')
