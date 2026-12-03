@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")"
+umask 077
+openssl req -x509 -newkey rsa:2048 -nodes \
+  -keyout llave.pem -out certificado.pem -days 365 \
+  -subj '/CN=localhost' \
+  -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1'
