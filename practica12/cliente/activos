@@ -1,0 +1,14 @@
+"""Presentación de los activos registrados en el servicio."""
+import api
+
+
+def listar():
+    """Consulta los activos y los presenta al usuario."""
+    datos = api.listar_activos()
+
+    if not datos:
+        print("No hay activos registrados.")
+        return
+    print(f"{'ID':<8} Nombre")
+    for activo in datos:
+        print(f"{activo['id']:<8} {activo['nombre']}")
