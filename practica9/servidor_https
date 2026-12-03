@@ -1,0 +1,15 @@
+import http.server
+import ssl
+from pathlib import Path
+from functools import partial
+
+BASE = Path(__file__).resolve().parent
+if __name__ == '__main__':
+    # Solo publicar la carpeta web, nunca la llave privada.
+    manejador = partial(http.server.SimpleHTTPRequestHandler, directory=str(BASE / 'web'))
+    contexto = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    contexto.load_cert_chain(BASE / 'certificado.pem', BASE / 'llave.pem')
+    with http.server.HTTPServer(('localhost', 8443), manejador) as servidor:
+        servidor.socket = contexto.wrap_socket(servidor.socket, server_side=True)
+        print('Servidor HTTPS en https://localhost:8443', flush=True)
+        servidor.serve_forever()
