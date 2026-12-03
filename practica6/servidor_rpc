@@ -1,0 +1,11 @@
+from xmlrpc.server import SimpleXMLRPCServer
+
+def saludar(apodo):
+    print('Me llamaron con:', apodo)
+    return 'Hola, ' + apodo + '!'
+
+if __name__ == '__main__':
+    with SimpleXMLRPCServer(('localhost', 5000)) as servidor:
+        servidor.register_function(saludar, 'saludar')
+        print('Servidor RPC en el puerto 5000...')
+        servidor.serve_forever()
